@@ -85,7 +85,10 @@
         var link = String(it.link || it.guid || '');
         var m = link.match(/(?:v=|shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
         var pub = String(it.pubDate || '').slice(0, 10);
-        push(m ? m[1] : '', it.title, null, 0, pub, /\/shorts\//.test(link));
+        var at = String(it.pubDate || '').replace(' ', 'T');
+        if (at && !/[Zz]|[+-]\d\d:?\d\d$/.test(at)) at += 'Z';
+        var row = { id: m ? m[1] : '', title: it.title, views: null, seconds: 0, published: pub, at: at, isShort: /\/shorts\//.test(link) };
+        if (/^[A-Za-z0-9_-]{11}$/.test(row.id)) out.push(row);
       });
     } else if (kind === 'piped') {
       (json.relatedStreams || []).forEach(function (r) {
@@ -126,6 +129,7 @@
         synopsis: '',
         synopsis_en: '',
         published: r.published || new Date().toISOString().slice(0, 10),
+        publishedAt: r.at || '',
         views: r.views || 0,
         viewsUnknown: (r.views === null || r.views === undefined),
         duration: durLabel(secs),
@@ -141,6 +145,24 @@
     });
     return changed;
   }
+  /* The feed knows a new upload before it knows its count, and no public mirror
+     will hand over a single video's numbers from a browser. This one does, for a
+     short as well as a full video, so it fills in the count for the few entries
+     that are still missing one — never for the whole list. */
+  var VIEW_SRC = 'https://returnyoutubedislikeapi.com/votes?videoId=';
+  var VIEW_MAX = 3;
+  function fetchUnknownViews() {
+    var need = V.filter(function (v) { return v && v.viewsUnknown; }).slice(0, VIEW_MAX);
+    if (!need.length) return Promise.resolve(false);
+    return Promise.all(need.map(function (v) {
+      return liveGet(VIEW_SRC + encodeURIComponent(v.id)).then(function (j) {
+        if (!j || typeof j.viewCount !== 'number' || j.deleted) return false;
+        v.views = j.viewCount;
+        v.viewsUnknown = false;
+        return true;
+      });
+    })).then(function (res) { return res.indexOf(true) > -1; });
+  }
   var LIVE_PROMISE = null;
   function liveFetchAll() {
     if (!LIVE_PROMISE) {
@@ -154,8 +176,14 @@
     }
     return LIVE_PROMISE;
   }
+  /* one pass: the feed first, then the counts it could not supply */
+  function liveSync() {
+    return liveFetchAll().then(function (changed) {
+      return fetchUnknownViews().then(function (more) { return changed || more; });
+    });
+  }
   function refreshLive() {
-    liveFetchAll().then(function (changed) {
+    liveSync().then(function (changed) {
       if (!changed) return;
       if (document.body.dataset.page === 'watch') return;
       var y = window.scrollY;
@@ -511,7 +539,15 @@
   }
   function relDate(iso) {
     if (!iso) return '';
-    var d = new Date(iso + 'T12:00:00');
+    var d;
+    if (/[T ]/.test(String(iso))) {
+      /* a real moment: the feed's own UTC stamp, kept to the second */
+      var t = String(iso).replace(' ', 'T');
+      d = new Date(/[Zz]|[+-]\d\d:?\d\d$/.test(t) ? t : t + 'Z');
+    } else {
+      /* a bare date from data/videos.js: noon local, as before */
+      d = new Date(iso + 'T12:00:00');
+    }
     var diff = (Date.now() - d.getTime()) / 1000;
     if (LANG === 'en') {
       var ago = function (v, w) { return v + ' ' + w + (v === 1 ? '' : 's') + ' ago'; };
@@ -580,7 +616,7 @@
       (vLabel ? '<span class="m">' + (opts.rich ? ICON.eye : '') +
         '<span class="v"' + (opts.rich ? ' data-v="' + (v.views || 0) + '"' : '') + '>' + vLabel + '</span></span>' +
         '<span class="dot"></span>' : '') +
-      '<span class="m">' + (opts.rich ? ICON.clock : '') + '<span>' + (durLabel(v.seconds) || relDate(v.published)) + '</span></span>' +
+      '<span class="m">' + (opts.rich ? ICON.clock : '') + '<span>' + (durLabel(v.seconds) || relDate(v.publishedAt || v.published)) + '</span></span>' +
       '</div>';
     /* home rows: resting on a card reveals the video's own details over the artwork
        (title, a line of the synopsis, views, date, a watch action). Nothing plays. */
@@ -1222,7 +1258,7 @@
       if (WATCH_LOOKUP[id] !== 'done') {
         WATCH_LOOKUP[id] = 'pending';
         $('#watch').innerHTML = '<div class="empty" style="padding-top:40vh"><strong>' + T('بنجيب الفيديو…') + '</strong></div>';
-        liveFetchAll().then(function () {
+        liveSync().then(function () {
           WATCH_LOOKUP[id] = 'done';
           renderPage();
         });
@@ -1317,7 +1353,7 @@
             durHuman(v.seconds) ? '<span>' + durHuman(v.seconds) + '</span>' : '',
             '<span class="chip">HD</span>',
             viewsLabel(v) ? '<span>' + views(v.views) + '</span>' : '',
-            '<span>' + relDate(v.published) + '</span>'
+            '<span>' + relDate(v.publishedAt || v.published) + '</span>'
           ].filter(Boolean).join('<span class="sep">|</span>') +
         '</div>' +
         actions +
