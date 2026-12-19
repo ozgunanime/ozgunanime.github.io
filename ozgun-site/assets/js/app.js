@@ -675,7 +675,6 @@
     $('#rails').innerHTML = html;
     syncListButtons();
     initCountUp();
-    initPreview();
     observeReveal();
   }
 
@@ -722,125 +721,26 @@
     els.forEach(function (el) { COUNT_IO.observe(el); });
   }
 
-  /* ---------- hover preview (home rails, desktop only) ----------
-     Resting on a card for 400ms loads a muted YouTube embed inside the card. The
-     iframe never takes the pointer, so nothing can be clicked or unmuted inside it.
-     Leaving the card removes the iframe entirely, which stops playback at once.
-     No preview on touch screens, and none at all for reduced-motion visitors. */
-  var PV_DELAY = 400, PV_TIMER = null, PV_CARD = null, PV_PLAYER = null,
-      PV_GUARD = null, PV_API_CBS = null;
-  /* A mouse (or a pen) is the only thing that can hover. The old test asked the
-     browser to confirm '(hover:hover) and (pointer:fine)'; on laptops whose touch
-     screen reports itself as the primary pointer that comes back false, and the
-     whole preview was switched off for a visitor who does own a mouse. Now the
-     preview is refused only when the device has no fine pointer at all, and each
-     hover is checked against the pointer that produced it. */
-  function previewAllowed() {
-    if (document.body.dataset.page !== 'home') return false;
-    if (REDUCE_MOTION()) return false;
-    try {
-      if (window.matchMedia('(pointer:coarse)').matches && !window.matchMedia('(any-pointer:fine)').matches) return false;
-    } catch (e) {}
-    return true;
-  }
-  function pvTeardown() {
-    if (PV_GUARD) { clearTimeout(PV_GUARD); PV_GUARD = null; }
-    if (PV_PLAYER) { try { PV_PLAYER.destroy(); } catch (e) {} PV_PLAYER = null; }
-    if (PV_CARD) {
-      var old = PV_CARD.querySelector('.card-preview');
-      if (old && old.parentNode) old.parentNode.removeChild(old);
-      PV_CARD.classList.remove('is-previewing');
-      PV_CARD = null;
-    }
-  }
-  function previewStop() {
-    if (PV_TIMER) { clearTimeout(PV_TIMER); PV_TIMER = null; }
-    pvTeardown();
-  }
-  function pvWithApi(cb) {
+  /* ---------- the YouTube IFrame API, loaded once when it is first needed ----------
+     Nothing on the home page touches it: cards are still images, and the API is
+     only fetched on the watch page, at the moment the player is created. */
+  var YT_API_CBS = null;
+  function withYT(cb) {
     if (window.YT && window.YT.Player) { cb(); return; }
-    PV_API_CBS = PV_API_CBS || [];
-    PV_API_CBS.push(cb);
+    YT_API_CBS = YT_API_CBS || [];
+    YT_API_CBS.push(cb);
     if (document.getElementById('yt-iframe-api')) return;
     var prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = function () {
       if (typeof prev === 'function') { try { prev(); } catch (e) {} }
-      var cbs = PV_API_CBS || [];
-      PV_API_CBS = [];
+      var cbs = YT_API_CBS || [];
+      YT_API_CBS = [];
       cbs.forEach(function (f) { try { f(); } catch (e) {} });
     };
     var sc = document.createElement('script');
     sc.id = 'yt-iframe-api';
     sc.src = 'https://www.youtube.com/iframe_api';
     document.head.appendChild(sc);
-  }
-  function pvMount(card) {
-    if (PV_CARD !== card) return;
-    var id = card.dataset.id;
-    if (!id) return;
-    var media = card.querySelector('.card-media');
-    if (!media) return;
-    var wrap = document.createElement('div');
-    wrap.className = 'card-preview';
-    wrap.setAttribute('aria-hidden', 'true');
-    var slot = document.createElement('div');
-    wrap.appendChild(slot);
-    media.appendChild(wrap);
-    card.classList.add('is-previewing');
-    /* The preview only becomes visible once YouTube reports that the video is
-       really playing. If that has not happened a few seconds later (opened from a
-       local file, offline, or a blocked embed) the whole thing is taken away again
-       and the poster image stays, so the card never turns into a black box. */
-    PV_GUARD = setTimeout(function () {
-      if (PV_CARD === card && !wrap.classList.contains('is-live')) previewStop();
-    }, 12000);
-    pvWithApi(function () {
-      if (PV_CARD !== card || !wrap.parentNode) return;
-      PV_PLAYER = new window.YT.Player(slot, {
-        videoId: id,
-        playerVars: {
-          autoplay: 1, mute: 1, controls: 0, modestbranding: 1, playsinline: 1,
-          rel: 0, loop: 1, playlist: id, disablekb: 1, iv_load_policy: 3, fs: 0
-        },
-        events: {
-          onReady: function (e) {
-            try { e.target.mute(); e.target.playVideo(); } catch (err) {}
-          },
-          onStateChange: function (e) {
-            if (e.data === 1) {
-              wrap.classList.add('is-live');
-              if (PV_GUARD) { clearTimeout(PV_GUARD); PV_GUARD = null; }
-            }
-          },
-          onError: function () { previewStop(); }
-        }
-      });
-    });
-  }
-  function previewStart(card) {
-    if (!card || card === PV_CARD || !previewAllowed()) return;
-    previewStop();
-    PV_CARD = card;
-    PV_TIMER = setTimeout(function () {
-      PV_TIMER = null;
-      pvMount(card);
-    }, PV_DELAY);
-  }
-  function initPreview() {
-    if (!previewAllowed()) return;
-    $$('#rails .rail .card').forEach(function (card) {
-      card.addEventListener('pointerenter', function (e) {
-        if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-        previewStart(card);
-      });
-      card.addEventListener('mouseenter', function () { previewStart(card); });
-      card.addEventListener('pointerleave', previewStop);
-      card.addEventListener('mouseleave', previewStop);
-    });
-    $$('#rails .rail-track').forEach(function (track) {
-      track.addEventListener('scroll', previewStop, { passive: true });
-    });
-    window.addEventListener('scroll', previewStop, { passive: true });
   }
 
   /* ---------- the watch player ----------
@@ -964,7 +864,7 @@
     }
     function create() {
       if (yt) return;
-      pvWithApi(function () {
+      withYT(function () {
         if (!stage || yt) return;
         yt = new window.YT.Player(stage, {
           videoId: v.id,
