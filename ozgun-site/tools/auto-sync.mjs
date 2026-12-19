@@ -8,8 +8,9 @@
    المشتركين في كارت القناة.
 
    قاعدة أساسية: لو أي حاجة مشيت غلط (يوتيوب رد بشكل مختلف، الشبكة وقعت،
-   البيانات اتغيرت لشكل غير متوقع) الملف ما بيتلمسش والبرنامج بيخرج بكود
-   فشل، عشان الـ workflow يبقى أحمر ومحدش يشوف صفحة مكسورة.
+   البيانات اتغيرت لشكل غير متوقع) الملف ما بيتلمسش خالص — ولا فيديو، ولا صورة،
+   ولا عدد مشتركين — والبرنامج بيقول السبب في سطر واحد وبيخرج بكود نجاح،
+   عشان الـ workflow يكمّل وينشر الموقع زي ما هو بدل ما يقف.
    --------------------------------------------------------------------------- */
 
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
@@ -29,9 +30,20 @@ const TRAILER_WORDS = ['تريلر', 'ترايلر', 'إعلان', 'اعلان',
 const EPISODE_WORDS = ['الحلقة', 'حلقة', 'episode', 'ep '];
 
 const notes = { added: [], refreshed: [], channels: [] };
+/* thumbnails wait here until the data has passed its checks: a run that fails
+   later must leave the repository exactly as it found it. */
+const pendingThumbs = new Map();
 
 function log(...a) { console.log(...a); }
-function fail(msg) { console.error('FAILED: ' + msg); process.exit(1); }
+/* A failed sync must never stop the site from deploying: it says why in one line,
+   writes nothing at all, and exits successfully so the workflow carries on and
+   publishes whatever is already in the repo. */
+function fail(msg) {
+  const line = String(msg == null ? 'unknown error' : msg).split('\n')[0].trim();
+  console.error('SKIPPED — ' + line);
+  console.error('لم يتم كتابة أي تغيير. الموقع هيفضل زي ما هو.');
+  process.exit(0);
+}
 
 async function get(url, binary = false) {
   const res = await fetch(url, {
@@ -298,7 +310,7 @@ async function main() {
       const file = path.join(THUMBS, id + '.jpg');
       let same = false;
       try { same = sha(await readFile(file)) === sha(buf); } catch { same = false; }
-      if (!same) { await mkdir(THUMBS, { recursive: true }); await writeFile(file, buf); changed.push('صورة'); }
+      if (!same) { pendingThumbs.set(id, buf); changed.push('صورة'); }
     }
 
     // title (only from RSS, so we never write an auto-translated title)
@@ -359,7 +371,7 @@ async function main() {
         url: `https://www.youtube.com/watch?v=${v.id}`,
       };
       const buf = await thumbBytes(v.id);
-      if (buf) { await mkdir(THUMBS, { recursive: true }); await writeFile(path.join(THUMBS, v.id + '.jpg'), buf); }
+      if (buf) pendingThumbs.set(v.id, buf);
       const body = JSON.stringify(entry, null, 2).split('\n').map((l) => '  ' + l).join('\n');
       blocks.push(body);
       notes.added.push(entry);
@@ -402,6 +414,13 @@ async function main() {
       fail('sanity check failed — data/videos.js was NOT written');
     }
     await writeFile(DATA, text);
+  }
+
+  /* the data is safe, so the images it points at can land */
+  if (pendingThumbs.size) {
+    await mkdir(THUMBS, { recursive: true });
+    for (const [id, buf] of pendingThumbs) await writeFile(path.join(THUMBS, id + '.jpg'), buf);
+    pendingThumbs.clear();
   }
 
   /* --- report --- */
