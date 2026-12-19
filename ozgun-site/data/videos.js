@@ -16,7 +16,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "سام قرر إنه مش هيسيب الأرقام تتحكم فيه. المرة دي هو اللي هيختار مين يستحق يعيش... ومين وقته خلص.",
     "synopsis_en": "Sam refuses to let the numbers decide for him anymore. This time he picks who deserves to live... and whose time is up.",
     "published": "2026-12-18",
-    "views": 17,
+    "views": 18,
     "duration": "7:01",
     "seconds": 421,
     "type": "episode",
