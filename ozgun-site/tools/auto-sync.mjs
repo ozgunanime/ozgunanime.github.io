@@ -30,6 +30,7 @@ const TRAILER_WORDS = ['تريلر', 'ترايلر', 'إعلان', 'اعلان',
 const EPISODE_WORDS = ['الحلقة', 'حلقة', 'episode', 'ep '];
 
 const notes = { added: [], refreshed: [], channels: [] };
+let viewsRead = 0, viewsMissed = 0;
 /* thumbnails wait here until the data has passed its checks: a run that fails
    later must leave the repository exactly as it found it. */
 const pendingThumbs = new Map();
@@ -128,6 +129,17 @@ function publishedFromLockup(l) {
       if (d) return d;
     }
   }
+  return null;
+}
+
+/* The channel grid abbreviates its numbers and can leave a video out entirely,
+   which is how a count could sit still for hours. Every video's own page carries
+   an exact "viewCount", in any language, so that is what we read. */
+async function watchViews(id) {
+  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=en&gl=US`);
+  const m = html.match(/"viewCount":"(\d+)"/) || html.match(/"viewCount"\s*:\s*"(\d+)"/);
+  if (m) return Number(m[1]);
+  if (/not a bot|unusual traffic|captcha/i.test(html)) throw new Error('YouTube answered with a bot check');
   return null;
 }
 
@@ -330,12 +342,26 @@ async function main() {
       }
     }
 
-    // views
-    const views = page?.views ?? feedItem?.views ?? null;
+    // views: straight from the video's own page, for every video, every run
+    let views = null;
+    try {
+      views = await watchViews(id);
+      if (views === null) {
+        viewsMissed++;
+        log(`   ! مش قادر أقرأ مشاهدات ${id} — الرقم القديم زي ما هو`);
+      } else {
+        viewsRead++;
+      }
+    } catch (err) {
+      viewsMissed++;
+      log(`   ! فشل قراءة مشاهدات ${id}: ${String(err && err.message ? err.message : err).slice(0, 90)}`);
+    }
+    if (views === null) views = page?.views ?? feedItem?.views ?? null;
     if (views !== null && views !== undefined) {
       const cur = getField(block, 'views');
       if (cur === null || Number(cur) !== views) { block = setField(block, 'views', String(views)); changed.push('مشاهدات'); }
     }
+    await new Promise((r) => setTimeout(r, 150));
 
     if (changed.length) {
       text = text.slice(0, span[0]) + block + text.slice(span[1]);
@@ -437,6 +463,7 @@ async function main() {
     log('كروت القنوات:');
     for (const c of notes.channels) log('   • ' + c);
   }
+  log(`المشاهدات: اتقرأت ${viewsRead}، مش قادر أقرأ ${viewsMissed}${viewsMissed ? ' — شوف السطور اللي فوق' : ''}`);
   if (!notes.added.length && !notes.refreshed.length && !notes.channels.length) {
     log('كل حاجة محدّثة — مفيش تغيير.');
   }
