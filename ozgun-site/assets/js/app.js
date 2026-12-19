@@ -25,6 +25,123 @@
     if (img.src.indexOf('/maxresdefault.jpg') === -1) return;
     img.src = img.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
   }, true);
+  /* ---------- live refresh, on every visit ----------
+     The page draws itself instantly from data/videos.js, then asks a public
+     YouTube mirror for the channel's newest videos and their current view counts
+     and folds them in. Only numbers change, or a video that is genuinely missing
+     gets added; the page is redrawn only when something really changed, and never
+     while a video is playing. No key, no server, no build step. If the request
+     fails, is slow, or answers with something unexpected, nothing happens at all
+     and the page stays exactly as data/videos.js describes it. */
+  var LIVE_CHANNEL = 'UCcb7NrB_30BzDx0xlQ8HmpA';
+  var LIVE_MS = 4000;
+  /* Two kinds of source, because neither covers everything on its own: the RSS
+     feed lists the last uploads, shorts included, with their titles and dates, but
+     no view counts; the mirrors carry the counts and the durations, but only for
+     the long videos. Both are asked at once and the answers are merged in order. */
+  var LIVE_SOURCES = [
+    { kind: 'rss', url: 'https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent('https://www.youtube.com/feeds/videos.xml?channel_id=' + LIVE_CHANNEL) },
+    { kind: 'piped', url: 'https://pipedapi.ducks.party/channel/' + LIVE_CHANNEL },
+    { kind: 'piped', url: 'https://piped-api.lunar.icu/channel/' + LIVE_CHANNEL },
+    { kind: 'invidious', url: 'https://invidious.f5.si/api/v1/channels/' + LIVE_CHANNEL + '/videos?sort_by=newest' }
+  ];
+  function liveGet(url) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var ctrl = window.AbortController ? new AbortController() : null;
+      function finish(v) { if (settled) return; settled = true; clearTimeout(timer); resolve(v); }
+      var timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} finish(null); }, LIVE_MS);
+      try {
+        fetch(url, { signal: ctrl ? ctrl.signal : undefined, credentials: 'omit', cache: 'no-store', mode: 'cors' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { finish(j); })
+          .catch(function () { finish(null); });
+      } catch (e) { finish(null); }
+    });
+  }
+  function liveRows(kind, json) {
+    var out = [];
+    function push(id, title, views, seconds, published, isShort) {
+      if (!/^[A-Za-z0-9_-]{11}$/.test(String(id || ''))) return;
+      out.push({
+        id: id,
+        title: title || '',
+        views: (views === undefined ? null : views),
+        seconds: seconds || 0,
+        published: published || '',
+        isShort: !!isShort || (seconds ? seconds <= 180 : false)
+      });
+    }
+    if (!json) return out;
+    if (kind === 'rss') {
+      (json.items || []).forEach(function (it) {
+        var link = String(it.link || it.guid || '');
+        var m = link.match(/(?:v=|shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+        var pub = String(it.pubDate || '').slice(0, 10);
+        push(m ? m[1] : '', it.title, null, 0, pub, /\/shorts\//.test(link));
+      });
+    } else if (kind === 'piped') {
+      (json.relatedStreams || []).forEach(function (r) {
+        var id = String(r.url || '').split('v=')[1];
+        push(id, r.title, r.views, r.duration, r.uploaded ? new Date(r.uploaded).toISOString().slice(0, 10) : '', r.isShort);
+      });
+    } else {
+      (json.videos || []).forEach(function (v) {
+        push(v.videoId, v.title, v.viewCount, v.lengthSeconds, v.published ? new Date(v.published * 1000).toISOString().slice(0, 10) : '', v.isShort);
+      });
+    }
+    return out;
+  }
+  function liveApply(rows) {
+    var changed = false;
+    rows.forEach(function (r) {
+      var known = null;
+      for (var i = 0; i < V.length; i++) if (V[i].id === r.id) { known = V[i]; break; }
+      if (known) {
+        if (r.views !== null && r.views !== undefined && Number(known.views) !== r.views) { known.views = r.views; changed = true; }
+        if (r.seconds && !known.seconds) { known.seconds = r.seconds; known.duration = durLabel(r.seconds); changed = true; }
+        return;
+      }
+      if (!r.title) return;
+      var secs = r.seconds || 0;
+      V.push({
+        id: r.id,
+        title: r.title,
+        title_en: '',
+        desc: '',
+        desc_en: '',
+        synopsis: '',
+        synopsis_en: '',
+        published: r.published || new Date().toISOString().slice(0, 10),
+        views: r.views || 0,
+        duration: durLabel(secs),
+        seconds: secs,
+        type: r.isShort ? 'short' : (/تريلر|trailer|teaser/i.test(r.title) ? 'trailer' : 'episode'),
+        series: '',
+        episode: null,
+        thumb: ytThumb(r.id),
+        thumbVertical: null,
+        url: 'https://www.youtube.com/watch?v=' + r.id
+      });
+      changed = true;
+    });
+    return changed;
+  }
+  function refreshLive() {
+    Promise.all(LIVE_SOURCES.map(function (src) {
+      return liveGet(src.url).then(function (json) { return liveRows(src.kind, json); });
+    })).then(function (all) {
+      var changed = false;
+      all.forEach(function (rows) { if (rows.length && liveApply(rows)) changed = true; });
+      if (!changed) return;
+      if (document.body.dataset.page === 'watch') return;
+      var y = window.scrollY;
+      renderPage();
+      applyLang();
+      window.scrollTo(0, y);
+    });
+  }
+
   var CHANNELS = (window.OZGUN_CHANNELS || []).slice();
   var YT = 'https://www.youtube.com/@OzgunAnimeOfficial';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -1402,6 +1519,7 @@
     renderPage();
     observeReveal();
     applyLang();
+    refreshLive();
     var lb = $('.js-lang');
     if (lb) lb.addEventListener('click', toggleLang);
     document.addEventListener('ozgun:list', syncListButtons);
