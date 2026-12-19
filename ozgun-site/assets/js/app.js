@@ -114,6 +114,13 @@
  "قائمتك فاضية": "Your list is empty",
  "اضغط + على أي فيديو وهتلاقيه هنا.": "Tap + on any video and it appears here.",
  "شغّل الفيديو": "Play video",
+ "مدة الفيديو": "Video length",
+ "تشغيل": "Play",
+ "إيقاف مؤقت": "Pause",
+ "كتم الصوت": "Mute",
+ "إلغاء الكتم": "Unmute",
+ "مستوى الصوت": "Volume",
+ "شاشة كاملة": "Fullscreen",
  "تشغيل الفيديو داخل الصفحة يعمل بعد رفع الموقع على استضافة. عند فتح الملف مباشرة يُفتح الفيديو على يوتيوب في نافذة جديدة.": "In-page playback works once the site is hosted. Opened straight from the file, the video opens on YouTube in a new tab.",
  "ÖZGÜN ANIME — وجهة لصناعة وتقديم أعمال الأنمي الأصلية. شاهد الحلقات والشورتس كاملة.": "ÖZGÜN ANIME — original anime, made and presented in-house. Watch full episodes and shorts.",
  "كل حلقات وشورتس ÖZGÜN ANIME في مكان واحد.": "Every ÖZGÜN ANIME episode and short in one place.",
@@ -722,10 +729,19 @@
      No preview on touch screens, and none at all for reduced-motion visitors. */
   var PV_DELAY = 400, PV_TIMER = null, PV_CARD = null, PV_PLAYER = null,
       PV_GUARD = null, PV_API_CBS = null;
+  /* A mouse (or a pen) is the only thing that can hover. The old test asked the
+     browser to confirm '(hover:hover) and (pointer:fine)'; on laptops whose touch
+     screen reports itself as the primary pointer that comes back false, and the
+     whole preview was switched off for a visitor who does own a mouse. Now the
+     preview is refused only when the device has no fine pointer at all, and each
+     hover is checked against the pointer that produced it. */
   function previewAllowed() {
     if (document.body.dataset.page !== 'home') return false;
     if (REDUCE_MOTION()) return false;
-    try { return window.matchMedia('(hover:hover) and (pointer:fine)').matches; } catch (e) { return false; }
+    try {
+      if (window.matchMedia('(pointer:coarse)').matches && !window.matchMedia('(any-pointer:fine)').matches) return false;
+    } catch (e) {}
+    return true;
   }
   function pvTeardown() {
     if (PV_GUARD) { clearTimeout(PV_GUARD); PV_GUARD = null; }
@@ -777,7 +793,7 @@
        and the poster image stays, so the card never turns into a black box. */
     PV_GUARD = setTimeout(function () {
       if (PV_CARD === card && !wrap.classList.contains('is-live')) previewStop();
-    }, 5000);
+    }, 12000);
     pvWithApi(function () {
       if (PV_CARD !== card || !wrap.parentNode) return;
       PV_PLAYER = new window.YT.Player(slot, {
@@ -813,13 +829,215 @@
   function initPreview() {
     if (!previewAllowed()) return;
     $$('#rails .rail .card').forEach(function (card) {
+      card.addEventListener('pointerenter', function (e) {
+        if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+        previewStart(card);
+      });
       card.addEventListener('mouseenter', function () { previewStart(card); });
+      card.addEventListener('pointerleave', previewStop);
       card.addEventListener('mouseleave', previewStop);
     });
     $$('#rails .rail-track').forEach(function (track) {
       track.addEventListener('scroll', previewStop, { passive: true });
     });
     window.addEventListener('scroll', previewStop, { passive: true });
+  }
+
+  /* ---------- the watch player ----------
+     YouTube's own chrome is switched off (controls=0, fs=0, no annotations, no
+     related-video wall) and the site draws its own controls on top of the frame:
+     play/pause, a thin progress bar, time, mute and volume, fullscreen. The poster
+     stays over the player until YouTube reports that the picture is really
+     running, so a click never leaves a black rectangle sitting there. */
+  var PCON = {
+    vol: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6a.8.8 0 0 1 1.3.6v11.6a.8.8 0 0 1-1.3.6L7.2 14.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"/><path d="M16.4 8.6a4.8 4.8 0 0 1 0 6.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M18.9 6.1a8.3 8.3 0 0 1 0 11.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    mute: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6a.8.8 0 0 1 1.3.6v11.6a.8.8 0 0 1-1.3.6L7.2 14.5H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"/><path d="m16.6 9.4 4.6 5.2M21.2 9.4l-4.6 5.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    fs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5"/></svg>',
+    fsExit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 20v-5h5M20 9h-5V4M4 15h5v5"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4h3.6v16H7zM13.4 4H17v16h-3.6z"/></svg>'
+  };
+  function initWatchPlayer(v) {
+    var wrap = $('#pwrap');
+    if (!wrap) return;
+    var stage = $('#pstage'), poster = $('#pveil'), hit = $('#phit'), ui = $('#pui');
+    var yt = null, ready = false, started = false, duration = 0, fallback = false,
+        tick = null, hideT = null, loadT = null, dragging = false, wantPlay = false;
+
+    function fmt(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      var m = Math.floor(s / 60), ss = s % 60;
+      return m + ':' + (ss < 10 ? '0' : '') + ss;
+    }
+    function setUI(on) { wrap.classList.toggle('is-ui', !!on); }
+    function bumpUI() {
+      setUI(true);
+      clearTimeout(hideT);
+      hideT = setTimeout(function () { if (!wrap.classList.contains('is-paused')) setUI(false); }, 2600);
+    }
+    function paint() {
+      if (!yt || !duration) return;
+      var t = 0, lf = 0;
+      try { t = yt.getCurrentTime() || 0; } catch (e) {}
+      try { lf = yt.getVideoLoadedFraction() || 0; } catch (e) {}
+      var pct = Math.max(0, Math.min(100, (t / duration) * 100));
+      $('#pcfill').style.width = pct + '%';
+      $('#pcknob').style.left = pct + '%';
+      $('#pcbuf').style.width = Math.max(pct, lf * 100) + '%';
+      $('#pctime').textContent = fmt(t) + ' / ' + fmt(duration);
+      $('#pcprog').setAttribute('aria-valuenow', String(Math.round(pct)));
+    }
+    function setPlaying(p) {
+      wrap.classList.toggle('is-paused', !p);
+      $('#pcplay').innerHTML = p ? PCON.pause : ICON.play;
+      $('#pcplay').setAttribute('aria-label', p ? T('إيقاف مؤقت') : T('تشغيل'));
+      if (p) { bumpUI(); paint(); } else { clearTimeout(hideT); setUI(true); }
+    }
+    function start() {
+      if (started) return;
+      started = true;
+      poster.classList.remove('is-loading');
+      poster.classList.add('is-gone');
+      wrap.classList.add('is-playing');
+      clearInterval(tick);
+      tick = setInterval(paint, 250);
+    }
+    /* If YouTube's API cannot be loaded at all (an extension blocking it, a bad
+       connection), the click still has to play the video: the frame falls back to
+       a plain embed with YouTube's own controls instead of a dead poster. */
+    function fallbackEmbed() {
+      if (started || fallback) return;
+      fallback = true;
+      poster.classList.add('is-gone');
+      ui.style.display = 'none';
+      hit.style.display = 'none';
+      var f = document.createElement('iframe');
+      f.src = 'https://www.youtube.com/embed/' + v.id + '?autoplay=1&rel=0&modestbranding=1&playsinline=1';
+      f.title = vT(v);
+      f.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share');
+      f.setAttribute('allowfullscreen', '');
+      f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0';
+      wrap.insertBefore(f, hit);
+    }
+    function requestPlay() {
+      wantPlay = true;
+      poster.classList.add('is-loading');
+      clearTimeout(loadT);
+      loadT = setTimeout(function () {
+        if (started) return;
+        poster.classList.remove('is-loading');
+        if (!yt) fallbackEmbed();
+      }, 8000);
+      if (!yt) { create(); return; }
+      try { yt.playVideo(); } catch (e) {}
+    }
+    function togglePlay() {
+      if (!started) { requestPlay(); return; }
+      try {
+        if (yt && yt.getPlayerState && yt.getPlayerState() === 1) yt.pauseVideo();
+        else if (yt) yt.playVideo();
+      } catch (e) {}
+    }
+    function toggleMute() {
+      if (!yt) return;
+      var m = true;
+      try { m = yt.isMuted(); } catch (e) {}
+      try { if (m) { yt.unMute(); yt.setVolume(parseInt($('#pcvol').value, 10) || 100); } else yt.mute(); } catch (e) {}
+      $('#pcmute').innerHTML = m ? PCON.vol : PCON.mute;
+      $('#pcmute').setAttribute('aria-label', m ? T('كتم الصوت') : T('إلغاء الكتم'));
+    }
+    function seekRatio(r) {
+      r = Math.max(0, Math.min(1, r));
+      if (!duration) return;
+      $('#pcfill').style.width = (r * 100) + '%';
+      $('#pcknob').style.left = (r * 100) + '%';
+      $('#pctime').textContent = fmt(r * duration) + ' / ' + fmt(duration);
+      if (yt && yt.seekTo) { try { yt.seekTo(r * duration, true); } catch (e) {} }
+    }
+    function ratioFrom(e) {
+      var r = $('#pcprog').getBoundingClientRect();
+      return (e.clientX - r.left) / r.width;
+    }
+    function toggleFs() {
+      if (document.fullscreenElement) { document.exitFullscreen(); return; }
+      if (wrap.requestFullscreen) wrap.requestFullscreen();
+      else if (wrap.webkitRequestFullscreen) wrap.webkitRequestFullscreen();
+    }
+    function create() {
+      if (yt) return;
+      pvWithApi(function () {
+        if (!stage || yt) return;
+        yt = new window.YT.Player(stage, {
+          videoId: v.id,
+          playerVars: {
+            autoplay: 1, controls: 0, modestbranding: 1, rel: 0, iv_load_policy: 3,
+            fs: 0, playsinline: 1, disablekb: 1, color: 'white', origin: location.origin
+          },
+          events: {
+            onReady: function (e) {
+              ready = true;
+              try { duration = e.target.getDuration() || 0; } catch (err) {}
+              paint();
+              if (wantPlay) { try { e.target.playVideo(); } catch (err) {} }
+              else { try { e.target.playVideo(); } catch (err) {} }
+            },
+            onStateChange: function (e) {
+              if (e.data === 1) { start(); setPlaying(true); }
+              else if (e.data === 2) setPlaying(false);
+              else if (e.data === 3) { if (wantPlay && !started) poster.classList.add('is-loading'); }
+              else if (e.data === 0) { setPlaying(false); poster.classList.remove('is-gone'); }
+            },
+            onError: function () { poster.classList.remove('is-loading'); }
+          }
+        });
+      });
+    }
+
+    poster.addEventListener('click', requestPlay);
+    poster.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); requestPlay(); }
+    });
+    hit.addEventListener('click', function () { if (started) togglePlay(); else requestPlay(); });
+    hit.addEventListener('dblclick', toggleFs);
+    wrap.addEventListener('mousemove', bumpUI);
+    wrap.addEventListener('mouseleave', function () { if (!wrap.classList.contains('is-paused')) setUI(false); });
+    $('#pcplay').addEventListener('click', togglePlay);
+    $('#pcmute').addEventListener('click', toggleMute);
+    $('#pcfs').addEventListener('click', toggleFs);
+    $('#pcvol').addEventListener('input', function () {
+      var val = parseInt(this.value, 10) || 0;
+      if (!yt) return;
+      try { yt.setVolume(val); if (val > 0) yt.unMute(); else yt.mute(); } catch (e) {}
+      $('#pcmute').innerHTML = val > 0 ? PCON.vol : PCON.mute;
+    });
+    var prog = $('#pcprog');
+    prog.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      try { prog.setPointerCapture(e.pointerId); } catch (err) {}
+      seekRatio(ratioFrom(e));
+      bumpUI();
+    });
+    prog.addEventListener('pointermove', function (e) { if (dragging) seekRatio(ratioFrom(e)); });
+    prog.addEventListener('pointerup', function (e) { dragging = false; try { prog.releasePointerCapture(e.pointerId); } catch (err) {} });
+    prog.addEventListener('keydown', function (e) {
+      if (!duration) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); seekRatio((yt.getCurrentTime() + 5) / duration); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); seekRatio((yt.getCurrentTime() - 5) / duration); }
+    });
+    document.addEventListener('fullscreenchange', function () {
+      $('#pcfs').innerHTML = document.fullscreenElement ? PCON.fsExit : PCON.fs;
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.target && e.target.closest && e.target.closest('button,a,[role="button"]')) {
+        if (e.key === ' ' || e.code === 'Space') return;
+      }
+      if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      else if (e.key === 'ArrowRight') { if (yt && duration) seekRatio((yt.getCurrentTime() + 5) / duration); }
+      else if (e.key === 'ArrowLeft') { if (yt && duration) seekRatio((yt.getCurrentTime() - 5) / duration); }
+      else if (e.key === 'm' || e.key === 'M') toggleMute();
+      else if (e.key === 'f' || e.key === 'F') toggleFs();
+    });
+    create();
   }
 
   /* ---------- browse ---------- */
@@ -982,10 +1200,26 @@
           '</a>' +
         '</div></div>' +
         '<p class="player-note">' + T('تشغيل الفيديو داخل الصفحة يعمل بعد رفع الموقع على استضافة. عند فتح الملف مباشرة يُفتح الفيديو على يوتيوب في نافذة جديدة.') + '</p>'
-      : '<div class="player-shell"><div class="player-wrap">' +
-          '<div class="player-veil" id="veil" role="button" tabindex="0" aria-label="' + T('شغّل الفيديو') + '">' +
+      : '<div class="player-shell"><div class="player-wrap" id="pwrap">' +
+          '<div class="player-stage" id="pstage"></div>' +
+          '<div class="player-hit" id="phit"></div>' +
+          '<button class="player-poster" id="pveil" type="button" aria-label="' + T('شغّل الفيديو') + '">' +
             '<img src="' + v.thumb + '" alt="">' +
             '<span class="play-btn">' + ICON.play + '</span>' +
+            '<span class="player-spin" aria-hidden="true"></span>' +
+          '</button>' +
+          '<div class="player-ui" id="pui">' +
+            '<div class="pc-progress" id="pcprog" role="slider" tabindex="0" aria-label="' + T('مدة الفيديو') + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
+              '<div class="pc-rail"><div class="pc-buf" id="pcbuf"></div><div class="pc-fill" id="pcfill"></div><div class="pc-knob" id="pcknob"></div></div>' +
+            '</div>' +
+            '<div class="pc-row">' +
+              '<button class="pc-btn" id="pcplay" type="button" aria-label="' + T('تشغيل') + '">' + ICON.play + '</button>' +
+              '<button class="pc-btn" id="pcmute" type="button" aria-label="' + T('كتم الصوت') + '">' + PCON.vol + '</button>' +
+              '<input class="pc-vol" id="pcvol" type="range" min="0" max="100" value="100" aria-label="' + T('مستوى الصوت') + '">' +
+              '<span class="pc-time" id="pctime" dir="ltr">0:00 / 0:00</span>' +
+              '<span class="pc-spacer"></span>' +
+              '<button class="pc-btn" id="pcfs" type="button" aria-label="' + T('شاشة كاملة') + '">' + PCON.fs + '</button>' +
+            '</div>' +
           '</div>' +
         '</div></div>';
 
@@ -1012,21 +1246,7 @@
         railHTML({ eyebrow: T('من القناة'), title: T('ذات صلة'), items: V.filter(function (x) { return x.id !== v.id; }).slice(0, 10) }) +
       '</div>';
 
-    function play() {
-      var veil = $('#veil');
-      if (!veil) return;
-      veil.outerHTML = '<iframe src="https://www.youtube.com/embed/' + v.id +
-        '?autoplay=1&rel=0&modestbranding=1&playsinline=1&color=white" ' +
-        'title="' + esc(vT(v)) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" ' +
-        'allowfullscreen></iframe>';
-    }
-    var veilEl = $('#veil');
-    if (veilEl) {
-      veilEl.addEventListener('click', play);
-      veilEl.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); }
-      });
-    }
+    initWatchPlayer(v);
 
     var share = $('.js-share');
     if (share) share.addEventListener('click', function () {
