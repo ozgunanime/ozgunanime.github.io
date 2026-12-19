@@ -6,7 +6,25 @@
 (function () {
   'use strict';
 
+  /* ---------- thumbnails ----------
+     Every picture comes from YouTube's own image server, keyed by the video id,
+     so a thumbnail he changes on YouTube shows on the site at the next page load
+     with no sync and no copy in the repo. maxresdefault is the sharp one; not
+     every upload has it, so the error handler below drops to hqdefault, which
+     every video has. */
+  function ytThumb(id, size) {
+    return 'https://i.ytimg.com/vi/' + id + '/' + (size || 'maxresdefault') + '.jpg';
+  }
   var V = (window.OZGUN_VIDEOS || []).slice();
+  V.forEach(function (v) {
+    if (v && v.id) v.thumb = ytThumb(v.id);
+  });
+  document.addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.src) return;
+    if (img.src.indexOf('/maxresdefault.jpg') === -1) return;
+    img.src = img.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
+  }, true);
   var CHANNELS = (window.OZGUN_CHANNELS || []).slice();
   var YT = 'https://www.youtube.com/@OzgunAnimeOfficial';
   var $ = function (s, r) { return (r || document).querySelector(s); };
