@@ -35,7 +35,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "سام شاف الرقم اللي فوق راس جدته بيقرب من الصفر، ولقى إن الطريقة الوحيدة عشان يوقفه إنه ياخد الوقت المتبقي من إنسان تاني... وينهي حياته.",
     "synopsis_en": "Sam sees his grandmother's number closing in on zero, and the only way to stop it is to take the time left in someone else's life... and end it.",
     "published": "2026-12-18",
-    "views": 94,
+    "views": 88,
     "duration": "0:26",
     "seconds": 26,
     "type": "short",
