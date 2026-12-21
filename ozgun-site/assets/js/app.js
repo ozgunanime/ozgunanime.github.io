@@ -20,17 +20,23 @@
      bars, which looks nothing like the rest of the grid. YouTube keeps a real
      portrait frame for every short, so shorts ask for that one. */
   function thumbFor(v) {
-    return (v && v.type === 'short' && !v.thumbVertical) ? ytThumb(v.id, 'oardefault') : ytThumb(v.id);
+    return (v && v.type === 'short' && !v.thumbVertical) ? ytThumb(v.id, 'oar2') : ytThumb(v.id);
   }
   V.forEach(function (v) {
     if (v && v.id) v.thumb = thumbFor(v);
   });
+  /* Not every upload has every size. A short whose oardefault is missing would
+     land on maxresdefault, and for a vertical upload that one is a grey
+     placeholder — oar2 is the portrait frame YouTube keeps for every short, so the
+     chain falls oardefault → oar2 → maxresdefault → hqdefault. */
+  var THUMB_CHAIN = ['oardefault', 'oar2', 'maxresdefault', 'hqdefault'];
   document.addEventListener('error', function (e) {
     var img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.src) return;
-    if (img.src.indexOf('/oardefault.jpg') > -1) { img.src = img.src.replace('/oardefault.jpg', '/maxresdefault.jpg'); return; }
-    if (img.src.indexOf('/maxresdefault.jpg') === -1) return;
-    img.src = img.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
+    for (var i = 0; i < THUMB_CHAIN.length - 1; i++) {
+      var from = '/' + THUMB_CHAIN[i] + '.jpg';
+      if (img.src.indexOf(from) > -1) { img.src = img.src.replace(from, '/' + THUMB_CHAIN[i + 1] + '.jpg'); return; }
+    }
   }, true);
   /* ---------- live refresh, on every visit ----------
      The page draws itself instantly from data/videos.js, then asks a public
@@ -301,6 +307,8 @@
  "اضغط + على أي فيديو وهتلاقيه هنا.": "Tap + on any video and it appears here.",
  "شغّل الفيديو": "Play video",
  "بنجيب الفيديو…": "Loading the video…",
+ "فيديو من قناة ÖZGÜN ANIME": "A video from ÖZGÜN ANIME",
+ "الفيديو ده لسه مش في لستة الموقع، بس بيتشغّل عادي من يوتيوب.": "This video is not in the site list yet, but it plays fine on YouTube.",
  "مدة الفيديو": "Video length",
  "تشغيل": "Play",
  "إيقاف مؤقت": "Pause",
@@ -1248,9 +1256,61 @@
   /* ---------- watch ---------- */
   /* A video that was published minutes ago is on the home page through the live
      feed but is not in data/videos.js yet. Opening it must not say "not found":
-     the page asks the same live sources, and only if they do not know it either
-     does the visitor get the old "this link is gone" message. */
+     the page asks the same live sources first. When none of them answers — which
+     is what happens on a network where those public mirrors are blocked — the id
+     in the link is still enough, because the id is all YouTube's own player needs.
+     So an id the list does not know gets a plain watch page with the real embed
+     and a "watch on YouTube" button, and only a link that is not a video id at
+     all keeps the old "this link is gone" message. */
   var WATCH_LOOKUP = {};
+  var WATCH_TITLE = {};
+  var YT_ID = /^[A-Za-z0-9_-]{11}$/;
+  /* the one public endpoint that answers with a video's real title for any id,
+     without a key and with CORS open to this site */
+  function watchTitleFor(id) {
+    return liveGet('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://youtu.be/' + id) + '&format=json')
+      .then(function (j) { return j && j.title ? String(j.title) : ''; });
+  }
+  function renderWatchBare(id) {
+    var url = 'https://www.youtube.com/watch?v=' + id;
+    var title = WATCH_TITLE[id] || T('فيديو من قناة ÖZGÜN ANIME');
+    document.title = title + ' — ÖZGÜN ANIME';
+    var isLocalFile = location.protocol === 'file:';
+    var playerHTML = isLocalFile
+      ? '<div class="player-shell"><div class="player-wrap">' +
+          '<a class="player-veil is-external" href="' + url + '" target="_blank" rel="noopener" aria-label="' + T('شاهد على يوتيوب') + '">' +
+            '<img src="' + ytThumb(id, 'oar2') + '" alt="">' +
+            '<span class="play-btn">' + ICON.play + '</span>' +
+            '<span class="play-label">' + ICON.yt + ' ' + T('شاهد على يوتيوب') + '</span>' +
+          '</a>' +
+        '</div></div>'
+      : '<div class="player-shell"><div class="player-wrap">' +
+          '<iframe src="https://www.youtube.com/embed/' + id + '?rel=0&modestbranding=1&playsinline=1" title="' + esc(title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>' +
+        '</div></div>';
+    $('#watch').innerHTML = playerHTML +
+      '<div class="watch-body"><div class="watch-inner">' +
+        '<p class="watch-eyebrow">ÖZGÜN ANIME</p>' +
+        '<h1 class="watch-title poster-title">' + esc(title) + '</h1>' +
+        '<div class="watch-actions">' +
+          '<a class="btn btn-primary" href="' + url + '" target="_blank" rel="noopener">' + ICON.yt + ' ' + T('شاهد على يوتيوب') + '</a>' +
+          '<a class="btn btn-ghost" href="browse.html">' + T('تصفّح كل الفيديوهات') + '</a>' +
+        '</div>' +
+        '<p class="player-note">' + T('الفيديو ده لسه مش في لستة الموقع، بس بيتشغّل عادي من يوتيوب.') + '</p>' +
+      '</div></div>' +
+      (V.length ? '<div style="margin-top:8px">' + railHTML({ eyebrow: T('من القناة'), title: T('ذات صلة'), items: V.slice(0, 10) }) + '</div>' : '');
+    if (!WATCH_TITLE[id]) {
+      watchTitleFor(id).then(function (t) {
+        if (!t) return;
+        WATCH_TITLE[id] = t;
+        var h = $('.watch-title');
+        if (h && document.body.dataset.page === 'watch') {
+          h.textContent = t;
+          document.title = t + ' — ÖZGÜN ANIME';
+        }
+      });
+    }
+    observeReveal();
+  }
   function renderWatch() {
     var id = new URLSearchParams(location.search).get('v');
     var v = V.filter(function (x) { return x.id === id; })[0];
@@ -1264,6 +1324,7 @@
         });
         return;
       }
+      if (YT_ID.test(String(id || ''))) { renderWatchBare(id); return; }
       $('#watch').innerHTML = '<div class="empty" style="padding-top:40vh"><strong>' + T('الفيديو مش موجود') + '</strong>' +
         T('الرابط قديم أو الفيديو اتشال.') + ' <a href="browse.html" style="color:var(--gold)">' + T('تصفّح كل الفيديوهات') + '</a></div>';
       return;
