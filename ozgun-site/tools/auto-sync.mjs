@@ -70,6 +70,11 @@ function collectLockups(node, out = []) {
   if (node.lockupViewModel) out.push(node.lockupViewModel);
   if (node.videoRenderer) out.push(node.videoRenderer);
   if (node.gridVideoRenderer) out.push(node.gridVideoRenderer);
+  /* The shorts tab does not use any of the renderers above. YouTube moved it to
+     shortsLockupViewModel, and while this only knew the old three every short was
+     invisible to the sync: no new short ever reached data/videos.js, yet every run
+     still ended green because it did refresh view counts. */
+  if (node.shortsLockupViewModel) out.push({ __shorts: node.shortsLockupViewModel });
   for (const v of Object.values(node)) collectLockups(v, out);
   return out;
 }
@@ -134,13 +139,41 @@ function publishedFromLockup(l) {
 
 /* The channel grid abbreviates its numbers and can leave a video out entirely,
    which is how a count could sit still for hours. Every video's own page carries
-   an exact "viewCount", in any language, so that is what we read. */
-async function watchViews(id) {
-  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=en&gl=US`);
-  const m = html.match(/"viewCount":"(\d+)"/) || html.match(/"viewCount"\s*:\s*"(\d+)"/);
-  if (m) return Number(m[1]);
-  if (/not a bot|unusual traffic|captcha/i.test(html)) throw new Error('YouTube answered with a bot check');
-  return null;
+   an exact "viewCount", in any language, so that is what we read — and the same
+   page's details give the length, which the shorts tab never shows. */
+const VIDEO_DETAILS = /"videoDetails":\{"videoId":"([^"]+)","title":"((?:[^"\\]|\\.)*)","lengthSeconds":"(\d+)"/;
+
+async function videoMeta(id) {
+  const out = { views: null, seconds: null, title: '' };
+  try {
+    const html = await get(`https://www.youtube.com/watch?v=${id}&hl=en&gl=US`);
+    const m = html.match(/"viewCount":"(\d+)"/);
+    if (m) out.views = Number(m[1]);
+    const d = html.match(VIDEO_DETAILS);
+    if (d) { out.title = JSON.parse(`"${d[2]}"`); out.seconds = Number(d[3]); }
+    if (out.views === null && /not a bot|unusual traffic|captcha/i.test(html)) throw new Error('YouTube answered with a bot check');
+  } catch (err) {
+    log(`   ! ${id}: ${String(err && err.message ? err.message : err).slice(0, 90)}`);
+  }
+  /* a bot check hits the watch page far more often than the shorts page, and the
+     shorts page carries the same videoDetails for a short */
+  if (out.views === null || out.seconds === null || !out.title) {
+    try {
+      const html = await get(`https://www.youtube.com/shorts/${id}?hl=en&gl=US`);
+      const d = html.match(VIDEO_DETAILS);
+      if (d) {
+        if (!out.title) out.title = JSON.parse(`"${d[2]}"`);
+        if (out.seconds === null) out.seconds = Number(d[3]);
+      }
+      if (out.views === null) {
+        const m = html.match(/"viewCount":"(\d+)"/);
+        if (m) out.views = Number(m[1]);
+      }
+    } catch (err) {
+      log(`   ! ${id}: ${String(err && err.message ? err.message : err).slice(0, 90)}`);
+    }
+  }
+  return out;
 }
 
 async function channelTab(handle, tab) {
@@ -149,6 +182,21 @@ async function channelTab(handle, tab) {
   const lockups = collectLockups(data);
   const out = [];
   for (const l of lockups) {
+    if (l && l.__shorts) {
+      const s = l.__shorts;
+      const id = (s.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId)
+        || String(s.entityId || '').replace(/^shorts-shelf-item-/, '');
+      if (!/^[A-Za-z0-9_-]{11}$/.test(String(id || ''))) continue;
+      out.push({
+        id,
+        title: String(s.overlayMetadata?.primaryText?.content || '').trim(),
+        views: null,
+        duration: null,
+        published: null,
+        isShort: true,
+      });
+      continue;
+    }
     const id = l.contentId || l.videoId;
     if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) continue;
     out.push({
@@ -238,6 +286,15 @@ function pickType(title, seconds) {
   return 'short';
 }
 
+/* The site falls back to the words before the «|» in a title for the series name,
+   but his titles put the hook first and the series last — so the series is named
+   here from the series name itself. */
+function seriesFor(title) {
+  const t = String(title || '');
+  if (/death\s*count/i.test(t) || /عداد الموت/.test(t)) return 'death-count';
+  return '';
+}
+
 function blockSpan(text, id) {
   const i = text.indexOf(`"id": "${id}"`);
   if (i < 0) return null;
@@ -278,7 +335,7 @@ async function main() {
     feedItems(),
   ]);
 
-  if (!videosTab.length) fail('no videos found on the channel page (markup changed?)');
+  if (!videosTab.length && !shortsTab.length && !feed.length) fail('no videos found on the channel page (markup changed?)');
 
   const feedById = new Map(feed.map((f) => [f.id, f]));
   const pageById = new Map();
@@ -331,8 +388,19 @@ async function main() {
       if (getField(block, 'title') !== want) { block = setField(block, 'title', want); changed.push('عنوان'); }
     }
 
+    // the video's own page: exact views, and a length when the grid has none
+    const meta = await videoMeta(id);
+    let views = meta.views;
+    if (views === null) {
+      viewsMissed++;
+      log(`   ! مش قادر أقرأ مشاهدات ${id} — الرقم القديم زي ما هو`);
+    } else {
+      viewsRead++;
+    }
+    if (views === null) views = page?.views ?? feedItem?.views ?? null;
+
     // duration
-    const secs = toSeconds(page?.duration);
+    const secs = toSeconds(page?.duration) || meta.seconds || null;
     if (secs) {
       const cur = getField(block, 'seconds');
       if (cur === null || (Number(cur) !== secs)) {
@@ -342,21 +410,6 @@ async function main() {
       }
     }
 
-    // views: straight from the video's own page, for every video, every run
-    let views = null;
-    try {
-      views = await watchViews(id);
-      if (views === null) {
-        viewsMissed++;
-        log(`   ! مش قادر أقرأ مشاهدات ${id} — الرقم القديم زي ما هو`);
-      } else {
-        viewsRead++;
-      }
-    } catch (err) {
-      viewsMissed++;
-      log(`   ! فشل قراءة مشاهدات ${id}: ${String(err && err.message ? err.message : err).slice(0, 90)}`);
-    }
-    if (views === null) views = page?.views ?? feedItem?.views ?? null;
     if (views !== null && views !== undefined) {
       const cur = getField(block, 'views');
       if (cur === null || Number(cur) !== views) { block = setField(block, 'views', String(views)); changed.push('مشاهدات'); }
@@ -369,16 +422,23 @@ async function main() {
     }
   }
 
-  /* --- new videos --- */
-  const fresh = [...pageById.values()].filter((v) => !known.includes(v.id));
+  /* --- new videos ---
+     Both places a new upload shows up are read: the channel tabs and the RSS feed,
+     which lists the last 15 uploads with their dates even when a tab's markup
+     changes. A video found in only one of them is still added. */
+  const freshIds = [...pageById.keys()];
+  for (const f of feed) if (!freshIds.includes(f.id)) freshIds.push(f.id);
+  const fresh = freshIds.filter((id) => !known.includes(id));
   if (fresh.length) {
-    const blocks = [];
-    for (const v of fresh) {
-      const feedItem = feedById.get(v.id);
-      const title = feedItem?.title || v.title || '';
-      const secs = toSeconds(v.duration);
+    const made = [];
+    for (const id of fresh) {
+      const v = pageById.get(id) || {};
+      const feedItem = feedById.get(id);
+      const meta = await videoMeta(id);
+      const title = feedItem?.title || meta.title || v.title || '';
+      const secs = toSeconds(v.duration) || meta.seconds || null;
       const entry = {
-        id: v.id,
+        id,
         title,
         title_en: '',
         desc: feedItem?.desc || '',
@@ -386,22 +446,25 @@ async function main() {
         synopsis: firstLine(feedItem?.desc || ''),
         synopsis_en: '',
         published: feedItem?.published || v.published || new Date().toISOString().slice(0, 10),
-        views: v.views ?? feedItem?.views ?? 0,
+        views: meta.views ?? v.views ?? feedItem?.views ?? 0,
         duration: secs ? mmss(secs) : '0:00',
         seconds: secs || 0,
         type: v.isShort ? 'short' : pickType(title, secs),
-        series: '',
+        series: seriesFor(title),
         episode: null,
-        thumb: `assets/thumbs/${v.id}.jpg`,
+        thumb: `assets/thumbs/${id}.jpg`,
         thumbVertical: null,
-        url: `https://www.youtube.com/watch?v=${v.id}`,
+        url: `https://www.youtube.com/watch?v=${id}`,
       };
-      const buf = await thumbBytes(v.id);
-      if (buf) pendingThumbs.set(v.id, buf);
-      const body = JSON.stringify(entry, null, 2).split('\n').map((l) => '  ' + l).join('\n');
-      blocks.push(body);
+      const buf = await thumbBytes(id);
+      if (buf) pendingThumbs.set(id, buf);
+      made.push(entry);
       notes.added.push(entry);
     }
+    /* the file is newest first, so the new ones are sorted the same way before
+       they are put above the rest */
+    made.sort((a, b) => String(b.published).localeCompare(String(a.published)));
+    const blocks = made.map((e) => JSON.stringify(e, null, 2).split('\n').map((l) => '  ' + l).join('\n'));
     const marker = 'window.OZGUN_VIDEOS = [';
     const idx = text.indexOf(marker);
     if (idx < 0) fail('video list marker not found in data/videos.js');
