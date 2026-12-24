@@ -16,7 +16,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "في الشارع، سام شاف راجل بيعتدي على حد قدامه. عينه حمّرت، وبصّله نظرة واحدة… والراجل وقع من غير ما حد يلمسه.",
     "synopsis_en": "",
     "published": "2026-12-23",
-    "views": 20,
+    "views": 32,
     "duration": "0:42",
     "seconds": 42,
     "type": "short",
