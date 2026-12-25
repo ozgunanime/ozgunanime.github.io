@@ -8,6 +8,25 @@
    =================================================================== */
 window.OZGUN_VIDEOS = [
   {
+    "id": "oOdnkBWIf-k",
+    "title": "بطل في عيونهم… قاتل في الحقيقة | أنمي Death Count - الحلقة 4",
+    "title_en": "",
+    "desc": "Death Count | الحلقة 4 - بطل في عيونهم… قاتل في الحقيقة\n\nسام كان بيحاول ينقذ اللي يقدر ينقذه، لكن قراراته الأخيرة خلّت المدينة كلها تسأل سؤال واحد: هو بطل… ولا قاتل؟\nوفي الحلقة دي القضية بتوصل لإيد ميرا، وسام بيطلب منها حاجة واحدة بس: تبعد عن القضية دي.\nوبين اللي شايفينه بطل واللي شايفينه قاتل، سام واقف في النص.\n\nالحلقة الأولى:\nhttps://youtu.be/Zlqz3dp0sf8\n\nالحلقة التانية:\nhttps://youtu.be/YL5nOZgYyzY\n\nالحلقة التالتة:\nhttps://youtu.be/cHG7OOKCdv4\n\nDEATH COUNT\nعمل أنمي عربي أصلي من إنتاج ÖZGÜN، بيقدّم قصة أنمي مختلفة عن شاب بيشوف الرقم اللي فوق راس كل واحد، والرقم ده هو الوقت اللي فاضل له في الحياة.\n\nفي رأيك، هل سام بطل ولا قاتل؟ شاركنا رأيك في التعليقات.\n\nاشتركوا في القناة وفعّلوا زر الجرس عشان توصلكم الحلقات القادمة وأخبار العمل أول بأول.\n\n━━━━━━━━━━━━━━\n\nالقناة الرسمية:\nhttps://www.youtube.com/@OzgunAnimeOfficial\n\nIslam Mohamed — المؤسس والرئيس التنفيذي:\nhttps://www.youtube.com/@IslamMohamedFaraj\n\n━━━━━━━━━━━━━━\n\nÖZGÜN ANIME | في كل تفصيلة حكاية.\n\n#أنمي_عربي #DeathCount #أنمي_أصلي",
+    "desc_en": "",
+    "synopsis": "Death Count | الحلقة 4 - بطل في عيونهم… قاتل في الحقيقة",
+    "synopsis_en": "",
+    "published": "2026-12-25",
+    "views": 5,
+    "duration": "6:22",
+    "seconds": 382,
+    "type": "episode",
+    "series": "death-count",
+    "episode": null,
+    "thumb": "assets/thumbs/oOdnkBWIf-k.jpg",
+    "thumbVertical": null,
+    "url": "https://www.youtube.com/watch?v=oOdnkBWIf-k"
+  },
+  {
     "id": "ZWdE8VpGGZ4",
     "title": "مين بيقتل الناس دي… وليه محدش شايفه؟ | Death Count",
     "title_en": "",
@@ -16,7 +35,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "المدينة صحيت على جثث في الشارع، والشرطة مش فاهمة حاجة. اللي بيموت، محدش شايف مين اللي خد وقته.",
     "synopsis_en": "",
     "published": "2026-12-24",
-    "views": 5,
+    "views": 8,
     "duration": "0:41",
     "seconds": 41,
     "type": "short",
