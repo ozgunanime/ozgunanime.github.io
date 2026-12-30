@@ -8,6 +8,25 @@
    =================================================================== */
 window.OZGUN_VIDEOS = [
   {
+    "id": "BCeH4Y-TEyQ",
+    "title": "اقتلها يا سام! المواجهة المرعبة | أنمي Death Count - الحلقة 5 #Shorts #anime",
+    "title_en": "",
+    "desc": "أمرٌ صادم يواجه سام: عليه أن يتخلص من ميرا قبل أن تكتشف الحقيقة كاملة في الحلقة 5 من أنمي Death Count. مواجهة بين الولاء والخوف من انكشاف السر!\n\nالحلقة 5 كاملة:\nhttps://www.youtube.com/watch?v=fqAOcTbFDv4\n\nالقناة:\nhttps://www.youtube.com/@OzgunAnimeOfficial\n\n#أنمي_عربي #DeathCount #أنمي_أصلي",
+    "desc_en": "",
+    "synopsis": "أمرٌ صادم يواجه سام: عليه أن يتخلص من ميرا قبل أن تكتشف الحقيقة كاملة في الحلقة 5 من أنمي Death Count. مواجهة بين الولاء والخوف من انكشاف السر!",
+    "synopsis_en": "",
+    "published": "2026-12-30",
+    "views": 43,
+    "duration": "0:28",
+    "seconds": 28,
+    "type": "short",
+    "series": "death-count",
+    "episode": null,
+    "thumb": "assets/thumbs/BCeH4Y-TEyQ.jpg",
+    "thumbVertical": null,
+    "url": "https://www.youtube.com/watch?v=BCeH4Y-TEyQ"
+  },
+  {
     "id": "fqAOcTbFDv4",
     "title": "وجهاً لوجه مع الحقيقة… ولا مفر | أنمي Death Count - الحلقة 5",
     "title_en": "",
@@ -16,7 +35,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "Death Count | الحلقة 5 - وجهاً لوجه مع الحقيقة… ولا مفر",
     "synopsis_en": "",
     "published": "2026-12-29",
-    "views": 16,
+    "views": 20,
     "duration": "5:23",
     "seconds": 323,
     "type": "episode",
@@ -187,7 +206,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "بعد ما عرف إن الرقم فوق راس أي حد هو عمره الباقي، سام بقى يسأل نفسه: مين يستحق يعيش ومين لأ؟ وده أول مرة يجاوب.",
     "synopsis_en": "",
     "published": "2026-12-21",
-    "views": 123,
+    "views": 124,
     "duration": "0:41",
     "seconds": 41,
     "type": "short",
