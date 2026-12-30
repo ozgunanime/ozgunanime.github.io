@@ -16,7 +16,7 @@ window.OZGUN_VIDEOS = [
     "synopsis": "Death Count | الحلقة 5 - وجهاً لوجه مع الحقيقة… ولا مفر",
     "synopsis_en": "",
     "published": "2026-12-29",
-    "views": 7,
+    "views": 16,
     "duration": "5:23",
     "seconds": 323,
     "type": "episode",
